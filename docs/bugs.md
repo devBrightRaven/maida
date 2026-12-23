@@ -1,6 +1,6 @@
 # Maida bug ledger
 
-Updated: 2026-10-30
+Updated: 2026-12-24
 Scope: defects found or reported during Maida 2.0 UI plan work (P0). Feature ideas and design wishes are not tracked here.
 Priority: P0 data loss / cannot start, P1 core function or data/evidence correctness, P2 local, display, non-core.
 Status: 待重現, 已確認, 修復中, 待驗證, 已驗證修復, 受阻.
@@ -15,7 +15,7 @@ Status: 待重現, 已確認, 修復中, 待驗證, 已驗證修復, 受阻.
 | BUG-004 | White screen for about 15 s on startup | P2 | 已確認（dev mode），根因未確認 |
 | BUG-005 | `activity_weight` reads a field the Steam pipeline never writes | P2 | 已確認，未修 |
 | BUG-006 | Playnite `lastPlayed` pipeline collapses missing / Never / unparseable | P2 | 已確認，未修 |
-| BUG-007 | Uninstalled game still listed in Maai (library not refreshed) | P1 | 待重現 |
+| BUG-007 | Uninstalled game still listed in Maai | P1 | 待驗證 |
 | BUG-008 | Maai card date/sub text low contrast on hover | P2 | 待驗證 |
 | BUG-009 | Simplified-script locales other than zh-CN resolve to Traditional Chinese | P2 | 待驗證 |
 | BUG-010 | Kamae remove hold is 2500ms, guardrail 7.4 says 3000ms | P2 | 已驗證修復（文字）|
@@ -92,16 +92,19 @@ Status: 待重現, 已確認, 修復中, 待驗證, 已驗證修復, 受阻.
 - Change: none (out of scope).
 - Next: confirm whether the pipeline is live before fixing.
 
-## BUG-007 Uninstalled game still listed in Maai (library not refreshed)
+## BUG-007 Uninstalled game still listed in Maai
 
 - Reported: 2026-09-25 by user while viewing the P1 preview (`tauri dev`, identifier `world.brightraven.maida.p0preview`).
 - Impact: Maai shows games that are no longer installed; launching them cannot work, and the list stops matching the real library.
 - Expected: after a game is uninstalled in Steam, Maida stops listing it as installed on the next sync.
 - Actual (reported): Wo Long 2 demo, already deleted by the user, still appears in Maai.
-- Repro: not yet reproduced. Unknown: whether the deletion happened before or after this preview's onboarding sync, whether the background snapshot ran, and whether the release build behaves the same.
-- Root cause: not investigated. Candidate area only: `perform_background_snapshot` merge in `src-tauri/src/commands/steam.rs` (installed flag / removal handling).
-- Change: none. User asked to fix later.
-- Next: reproduce with a controlled uninstall, then trace the snapshot merge.
+- Root cause (confirmed 2026-12-24): the library was refreshed. In the reporting preview's saved `games.json` the demo is `installed: false` and still has its `steamLastPlayed`, which `perform_background_snapshot` keeps by design. `src/core/zones.js` `bucketGames` built NOW (最近開啟) from last-played alone and never checked `installed`.
+- Change: NOW requires `installed`, as Just installed and All installed already do. A record without the field counts as not installed, the same as every other reader.
+- Side effect: `maida.decision.presented` records the NOW ids from the same function, so uninstalled games drop out of new trace events too. The event is sent once per boot, usually from the data saved before that boot's snapshot (code reading, order not measured), so a game uninstalled since the last run can still be listed, and briefly shown, until the snapshot lands.
+- Note: a Steam library folder that cannot be read during a scan (for example a removed SD card) marks its games `installed: false`, so they also leave NOW until a scan reads the folder again. The other installed lists already behave this way.
+- Verified: unit tests in `src/__tests__/core/zones.test.js` (2 fail before the change, pass after); running old and new `bucketGames` over that saved `games.json` drops the demo from NOW and leaves the other zones unchanged.
+- Not verified: real window, a fresh uninstall in Steam.
+- Not covered: the Kept zone still lists uninstalled games (BUG-013).
 
 ## BUG-008 Maai card date/sub text low contrast on hover
 
@@ -153,7 +156,7 @@ Status: 待重現, 已確認, 修復中, 待驗證, 已驗證修復, 受阻.
 - Reported: 2026-10-30 by user: Onimusha: Way of the Sword was uninstalled; Maai still shows it under 留住的 with its note, no text saying it is no longer installed.
 - Expected (user): a check and a visible notice when a kept game is not installed any more.
 - Related: BUG-007. User checked 2026-10-30: Onimusha is NOT in 最近開啟 or 全部已安裝, so the library sync did register the uninstall; this is not a reproduction of BUG-007.
-- Root cause (code reading, likely): `src/core/zones.js` `bucketGames` builds STILL_HERE from active hooks joined to any game record (`byId.has(h.gameId)`, ~38-41) with no `installed` check, and the kept card has no "not installed" state. `now` (~32-35) also has no explicit `installed` filter; not yet shown to matter.
+- Root cause (code reading, likely): `src/core/zones.js` `bucketGames` builds STILL_HERE from active hooks joined to any game record (`byId.has(h.gameId)`, ~41-44) with no `installed` check, and the kept card has no "not installed" state. `now` had the same gap; fixed under BUG-007.
 - Open product question: hide the kept entry, or keep it (intent outlives uninstall) with a visible "no longer installed" notice. User asked for a check and a notice.
 - Change: none. User is reinstalling Onimusha to re-check.
 

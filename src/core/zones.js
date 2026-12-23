@@ -17,7 +17,10 @@ function isRestingOrReleased(gameStates, gameId) {
 /**
  * bucketGames({ games, hooksState }) -> { now, stillHere, recentlyArrived }
  *
- * NOW: lastPlayedState kind 'recorded', not rest/released, lastPlayed desc, cap 5.
+ * NOW: lastPlayedState kind 'recorded' + installed, not rest/released,
+ *   lastPlayed desc, cap 5. The Steam snapshot keeps an uninstalled game's
+ *   record (installed: false) with its lastPlayed, so the filter is needed
+ *   here (BUG-007).
  * STILL_HERE: active hooks joined to their games, hook createdAt desc, no cap.
  *   Includes hooks on resting games (explicit intent outlives resting).
  * RECENTLY_ARRIVED: lastPlayedState kind 'zero' + installed, not rest/released,
@@ -30,7 +33,7 @@ export function bucketGames({ games, hooksState } = {}) {
     const hooks = hooksState?.hooks || [];
 
     const now = list
-        .filter(g => g && lastPlayedState(g).kind === 'recorded' && !isRestingOrReleased(gameStates, g.id))
+        .filter(g => g && g.installed && lastPlayedState(g).kind === 'recorded' && !isRestingOrReleased(gameStates, g.id))
         .sort((a, b) => (b.steamLastPlayed || 0) - (a.steamLastPlayed || 0))
         .slice(0, NOW_CAP);
 
