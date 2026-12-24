@@ -33,6 +33,28 @@ describe('bucketGames NOW', () => {
         expect(now.map(g => g.id)).toEqual(['playing']);
     });
 
+    // BUG-007: the Steam snapshot keeps an uninstalled game's record
+    // (`installed: false`) together with its steamLastPlayed.
+    it('excludes uninstalled games and fills the cap from installed ones', () => {
+        const games = [
+            makeGame({ id: 'gone', installed: false, steamLastPlayed: 900 }),
+            ...[1, 2, 3, 4, 5].map(n => makeGame({ id: `g-${n}`, steamLastPlayed: n * 100 })),
+        ];
+        const { now } = bucketGames({ games, hooksState: null });
+        expect(now.map(g => g.id)).toEqual(['g-5', 'g-4', 'g-3', 'g-2', 'g-1']);
+    });
+
+    // Same reading as every other consumer of `installed` (engine, katas,
+    // "All installed", and the Rust side's unwrap_or(false)).
+    it('treats a record without an installed field as not installed', () => {
+        const games = [
+            makeGame({ id: 'no-field', installed: undefined, steamLastPlayed: 900 }),
+            makeGame({ id: 'here', steamLastPlayed: 100 }),
+        ];
+        const { now } = bucketGames({ games, hooksState: null });
+        expect(now.map(g => g.id)).toEqual(['here']);
+    });
+
     it('keeps games explicitly marked keep', () => {
         const games = [makeGame({ id: 'kept', steamLastPlayed: 100 })];
         const { now } = bucketGames({ games, hooksState: { hooks: [], gameStates: { kept: 'keep' } } });
